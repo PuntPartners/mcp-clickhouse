@@ -3,9 +3,10 @@ import pytest_asyncio
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 import asyncio
-from mcp_clickhouse.mcp_server import mcp, create_clickhouse_client
+from mcp_clickhouse.mcp_server import mcp, create_clickhouse_client, get_query_timeout
 from dotenv import load_dotenv
 import json
+import os
 
 # Load environment variables
 load_dotenv()
@@ -363,3 +364,80 @@ async def test_concurrent_queries(mcp_server, setup_test_database):
             query_result = json.loads(result[0].text)
             assert "rows" in query_result
             assert len(query_result["rows"]) == 1
+
+
+def test_get_query_timeout_default():
+    """Test get_query_timeout returns default value when no env vars are set."""
+    # Save original env vars
+    original_query_timeout = os.environ.get("QUERY_TIMEOUT_SEC")
+    original_send_receive = os.environ.get("CLICKHOUSE_SEND_RECEIVE_TIMEOUT")
+    
+    try:
+        # Clear both env vars
+        if "QUERY_TIMEOUT_SEC" in os.environ:
+            del os.environ["QUERY_TIMEOUT_SEC"]
+        if "CLICKHOUSE_SEND_RECEIVE_TIMEOUT" in os.environ:
+            del os.environ["CLICKHOUSE_SEND_RECEIVE_TIMEOUT"]
+        
+        # Should return default of 600
+        assert get_query_timeout() == 600
+    
+    finally:
+        # Restore original env vars
+        if original_query_timeout is not None:
+            os.environ["QUERY_TIMEOUT_SEC"] = original_query_timeout
+        if original_send_receive is not None:
+            os.environ["CLICKHOUSE_SEND_RECEIVE_TIMEOUT"] = original_send_receive
+
+
+def test_get_query_timeout_with_query_timeout_env():
+    """Test get_query_timeout uses QUERY_TIMEOUT_SEC when set."""
+    # Save original env vars
+    original_query_timeout = os.environ.get("QUERY_TIMEOUT_SEC")
+    original_send_receive = os.environ.get("CLICKHOUSE_SEND_RECEIVE_TIMEOUT")
+    
+    try:
+        # Set QUERY_TIMEOUT_SEC
+        os.environ["QUERY_TIMEOUT_SEC"] = "120"
+        # Also set CLICKHOUSE_SEND_RECEIVE_TIMEOUT to verify precedence
+        os.environ["CLICKHOUSE_SEND_RECEIVE_TIMEOUT"] = "60"
+        
+        # Should return QUERY_TIMEOUT_SEC value
+        assert get_query_timeout() == 120
+    
+    finally:
+        # Restore original env vars
+        if original_query_timeout is not None:
+            os.environ["QUERY_TIMEOUT_SEC"] = original_query_timeout
+        elif "QUERY_TIMEOUT_SEC" in os.environ:
+            del os.environ["QUERY_TIMEOUT_SEC"]
+            
+        if original_send_receive is not None:
+            os.environ["CLICKHOUSE_SEND_RECEIVE_TIMEOUT"] = original_send_receive
+        elif "CLICKHOUSE_SEND_RECEIVE_TIMEOUT" in os.environ:
+            del os.environ["CLICKHOUSE_SEND_RECEIVE_TIMEOUT"]
+
+
+def test_get_query_timeout_with_send_receive_fallback():
+    """Test get_query_timeout falls back to CLICKHOUSE_SEND_RECEIVE_TIMEOUT."""
+    # Save original env vars
+    original_query_timeout = os.environ.get("QUERY_TIMEOUT_SEC")
+    original_send_receive = os.environ.get("CLICKHOUSE_SEND_RECEIVE_TIMEOUT")
+    
+    try:
+        # Clear QUERY_TIMEOUT_SEC but set CLICKHOUSE_SEND_RECEIVE_TIMEOUT
+        if "QUERY_TIMEOUT_SEC" in os.environ:
+            del os.environ["QUERY_TIMEOUT_SEC"]
+        os.environ["CLICKHOUSE_SEND_RECEIVE_TIMEOUT"] = "300"
+        
+        # Should return CLICKHOUSE_SEND_RECEIVE_TIMEOUT value
+        assert get_query_timeout() == 300
+    
+    finally:
+        # Restore original env vars
+        if original_query_timeout is not None:
+            os.environ["QUERY_TIMEOUT_SEC"] = original_query_timeout
+        if original_send_receive is not None:
+            os.environ["CLICKHOUSE_SEND_RECEIVE_TIMEOUT"] = original_send_receive
+        elif "CLICKHOUSE_SEND_RECEIVE_TIMEOUT" in os.environ:
+            del os.environ["CLICKHOUSE_SEND_RECEIVE_TIMEOUT"]

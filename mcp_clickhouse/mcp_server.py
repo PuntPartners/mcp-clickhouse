@@ -63,7 +63,17 @@ logger = logging.getLogger(MCP_SERVER_NAME)
 
 QUERY_EXECUTOR = concurrent.futures.ThreadPoolExecutor(max_workers=10)
 atexit.register(lambda: QUERY_EXECUTOR.shutdown(wait=True))
-SELECT_QUERY_TIMEOUT_SECS = 30
+
+def get_query_timeout() -> int:
+    query_timeout = os.getenv("QUERY_TIMEOUT_SEC")
+    if query_timeout is not None:
+        return int(query_timeout)
+
+    send_receive_timeout = os.getenv("CLICKHOUSE_SEND_RECEIVE_TIMEOUT")
+    if send_receive_timeout is not None:
+        return int(send_receive_timeout)
+
+    return 600
 
 load_dotenv()
 
@@ -194,7 +204,8 @@ def run_select_query(query: str):
     try:
         future = QUERY_EXECUTOR.submit(execute_query, query)
         try:
-            result = future.result(timeout=SELECT_QUERY_TIMEOUT_SECS)
+            timeout_secs = get_query_timeout()
+            result = future.result(timeout=timeout_secs)
             # Check if we received an error structure from execute_query
             if isinstance(result, dict) and "error" in result:
                 logger.warning(f"Query failed: {result['error']}")
@@ -206,9 +217,10 @@ def run_select_query(query: str):
                 }
             return result
         except concurrent.futures.TimeoutError:
-            logger.warning(f"Query timed out after {SELECT_QUERY_TIMEOUT_SECS} seconds: {query}")
+            timeout_secs = get_query_timeout()
+            logger.warning(f"Query timed out after {timeout_secs} seconds: {query}")
             future.cancel()
-            raise ToolError(f"Query timed out after {SELECT_QUERY_TIMEOUT_SECS} seconds")
+            raise ToolError(f"Query timed out after {timeout_secs} seconds")
     except ToolError:
         raise
     except Exception as e:
@@ -303,7 +315,8 @@ def run_chdb_select_query(query: str):
     try:
         future = QUERY_EXECUTOR.submit(execute_chdb_query, query)
         try:
-            result = future.result(timeout=SELECT_QUERY_TIMEOUT_SECS)
+            timeout_secs = get_query_timeout()
+            result = future.result(timeout=timeout_secs)
             # Check if we received an error structure from execute_chdb_query
             if isinstance(result, dict) and "error" in result:
                 logger.warning(f"chDB query failed: {result['error']}")
@@ -313,13 +326,14 @@ def run_chdb_select_query(query: str):
                 }
             return result
         except concurrent.futures.TimeoutError:
+            timeout_secs = get_query_timeout()
             logger.warning(
-                f"chDB query timed out after {SELECT_QUERY_TIMEOUT_SECS} seconds: {query}"
+                f"chDB query timed out after {timeout_secs} seconds: {query}"
             )
             future.cancel()
             return {
                 "status": "error",
-                "message": f"chDB query timed out after {SELECT_QUERY_TIMEOUT_SECS} seconds",
+                "message": f"chDB query timed out after {timeout_secs} seconds",
             }
     except Exception as e:
         logger.error(f"Unexpected error in run_chdb_select_query: {e}")
